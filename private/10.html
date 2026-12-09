@@ -1,28 +1,239 @@
-import math
-import turtle
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Parametric Heart Text Animation</title>
+  <!-- Load Tailwind CSS for responsive UI controls -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Load Inter font for UI controls -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    /* Ensure zero overflow and full-viewport black canvas */
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background-color: #000000;
+      overflow: hidden;
+      font-family: 'Inter', sans-serif;
+      user-select: none;
+      -webkit-user-select: none;
+    }
 
-screen = turtle.Screen()
-screen.bgcolor("black")
-screen.tracer(0)  # Optional: speeds up drawing; remove if you want live animation
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+  </style>
+</head>
+<body class="bg-black text-white relative">
 
-t = turtle.Turtle()
-t.speed(0)
-t.hideturtle()
-t.penup()
-t.color("#ffb6c1")
+  <!-- Fullscreen responsive HTML5 Canvas -->
+  <canvas id="heartCanvas"></canvas>
 
-for scale in range(11, 17):
-    for i in range(120):
-        angle = i * (math.pi * 2) / 120
-        x = 16 * (math.sin(angle) ** 3) * scale
-        y = (
-            13 * math.cos(angle)
-            - 5 * math.cos(2 * angle)
-            - 2 * math.cos(3 * angle)
-            - math.cos(4 * angle)
-        ) * scale
-        t.goto(x, y)
-        t.write("I love you", align="center", font=("Arial", 8, "bold"))
+  <!-- Floating bottom control bar -->
+  <div class="fixed bottom-5 left-1/2 -translate-x-1/2 z-10 flex flex-wrap items-center justify-center gap-2 sm:gap-3 px-4 py-2.5 rounded-2xl bg-neutral-900/80 backdrop-blur-md border border-pink-300/20 shadow-lg shadow-pink-500/10 max-w-[95vw]">
+    <!-- Replay Button -->
+    <button
+      id="replayBtn"
+      type="button"
+      class="px-3.5 py-2 rounded-xl bg-pink-300/15 hover:bg-pink-300/25 active:scale-95 text-[#ffb6c1] font-medium text-xs sm:text-sm transition cursor-pointer flex items-center gap-1.5"
+      title="Restart animation"
+    >
+      <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+        <path d="M3 3v5h5" />
+      </svg>
+      <span>Replay</span>
+    </button>
+
+    <!-- Speed Toggle Button -->
+    <button
+      id="speedBtn"
+      type="button"
+      class="px-3.5 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 active:scale-95 text-neutral-200 font-medium text-xs sm:text-sm transition cursor-pointer"
+      title="Change drawing speed"
+    >
+      Speed: <span id="speedLabel" class="text-[#ffb6c1] font-semibold">1x</span>
+    </button>
+
+    <!-- Instant Complete Button -->
+    <button
+      id="completeBtn"
+      type="button"
+      class="px-3.5 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 active:scale-95 text-neutral-200 font-medium text-xs sm:text-sm transition cursor-pointer"
+      title="Jump to finished heart"
+    >
+      Complete Now
+    </button>
+  </div>
+
+  <!-- Subtle progress indicator in top-right -->
+  <div id="progressBadge" class="fixed top-4 right-4 z-10 px-3 py-1 rounded-full bg-neutral-900/70 border border-pink-300/15 text-[11px] text-[#ffb6c1]/80 font-medium tracking-wide">
+    0 / 720
+  </div>
+
+  <script>
+    /**
+     * Parametric Heart Text Animation
+     * Replicates Python Turtle parametric heart using HTML5 Canvas.
+     */
+    (function () {
+      const canvas = document.getElementById('heartCanvas');
+      const ctx = canvas.getContext('2d');
+      const replayBtn = document.getElementById('replayBtn');
+      const speedBtn = document.getElementById('speedBtn');
+      const speedLabel = document.getElementById('speedLabel');
+      const completeBtn = document.getElementById('completeBtn');
+      const progressBadge = document.getElementById('progressBadge');
+
+      // Configuration matching the Python Turtle script
+      const MIN_SCALE = 11;
+      const MAX_SCALE = 16; // Inclusive (scales 11..16 = 6 layers)
+      const STEPS_PER_LAYER = 120;
+      const TEXT_CONTENT = 'I love you';
+      const HEART_COLOR = '#ffb6c1';
+      const TEXT_FONT = 'bold 8px Arial, sans-serif';
+
+      // Precompute all 720 parametric points in logical turtle coordinates
+      const points = [];
+      for (let scale = MIN_SCALE; scale <= MAX_SCALE; scale++) {
+        for (let i = 0; i < STEPS_PER_LAYER; i++) {
+          const angle = (i * Math.PI * 2) / STEPS_PER_LAYER;
+          const x = 16 * Math.pow(Math.sin(angle), 3) * scale;
+          const y =
+            (13 * Math.cos(angle) -
+              5 * Math.cos(2 * angle) -
+              2 * Math.cos(3 * angle) -
+              Math.cos(4 * angle)) *
+            scale;
+
+          points.push({ x, y });
+        }
+      }
+
+      const TOTAL_POINTS = points.length; // 720
+
+      // Animation state
+      let drawnCount = 0;
+      let animationFrameId = null;
+      const speedModes = [
+        { label: '1x', pointsPerFrame: 2 },
+        { label: '3x', pointsPerFrame: 6 },
+        { label: '10x', pointsPerFrame: 20 }
+      ];
+      let currentSpeedIndex = 0;
+
+      // Viewport and responsive scaling state
+      let viewportWidth = 0;
+      let viewportHeight = 0;
+      let responsiveMultiplier = 1;
+
+      /**
+       * Resizes the canvas to match the window dimensions with crisp High-DPI support,
+       * calculates a responsive scale factor so the heart fits cleanly on mobile and desktop,
+       * and redraws all points drawn so far.
+       */
+      function resizeAndRedraw() {
+        try {
+          const dpr = window.devicePixelRatio || 1;
+          viewportWidth = window.innerWidth;
+          viewportHeight = window.innerHeight;
+
+          canvas.width = Math.floor(viewportWidth * dpr);
+          canvas.height = Math.floor(viewportHeight * dpr);
+
+          // Scale context for crisp HiDPI text rendering
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+          // Base heart span at scale 16 is roughly ~512px wide by ~480px tall.
+          // Adapt scale smoothly on smaller mobile screens while preserving 1:1 size on desktop.
+          const minDim = Math.min(viewportWidth, viewportHeight);
+          responsiveMultiplier = minDim < 580 ? Math.max(0.45, minDim / 580) : 1;
+
+          renderUpTo(drawnCount);
+        } catch (err) {
+          console.error('Error resizing canvas:', err);
+        }
+      }
+
+      /**
+       * Clears the canvas and draws all points from index 0 up to `count`.
+       * Note: Turtle Y increases upwards, while HTML5 Canvas Y increases downwards,
+       * so Y is negated (-pt.y) to render the heart right-side up.
+       */
+      function renderUpTo(count) {
+        // Fill pure black background
+        ctx.fillStyle = '#000000';
+        ctx.fillRect(0, 0, viewportWidth, viewportHeight);
+
+        const centerX = viewportWidth / 2;
+        // Slight vertical offset (+18px) visually centers the heart's weighted bounding box
+        const centerY = viewportHeight / 2 + 18 * responsiveMultiplier;
+
+        ctx.save();
+        ctx.translate(centerX, centerY);
+        ctx.scale(responsiveMultiplier, responsiveMultiplier);
+
+        ctx.fillStyle = HEART_COLOR;
+        ctx.font = TEXT_FONT;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+
+        const limit = Math.min(count, TOTAL_POINTS);
+        for (let idx = 0; idx < limit; idx++) {
+          const pt = points[idx];
+          // Negate Y so positive turtle Y goes UP on the HTML5 canvas
+          ctx.fillText(TEXT_CONTENT, pt.x, -pt.y);
+        }
+
+        ctx.restore();
+
+        progressBadge.textContent = `${limit} / ${TOTAL_POINTS}`;
+      }
+
+      /**
+       * Main animation loop advancing `drawnCount` smoothly per frame.
+       */
+      function animate() {
+        const step = speedModes[currentSpeedIndex].pointsPerFrame;
+        if (drawnCount < TOTAL_POINTS) {
+          drawnCount = Math.min(TOTAL_POINTS, drawnCount + step);
+          renderUpTo(drawnCount);
+          animationFrameId = requestAnimationFrame(animate);
+        } else {
+          animationFrameId = null;
+        }
+      }
+
+      /**
+       * Restarts the drawing animation from 0.
+       */
+      function startAnimation() {
+        if (animationFrameId !== null) {
+          cancelAnimationFrame(animationFrameId);
+        }
+        drawnCount = 0;
+        renderUpTo(0);
+        animationFrameId = requestAnimationFrame(animate);
+      }
+
+      /**
+       * Immediately finishes drawing the entire heart.
+       */
+      function completeImmediately() {
+        if (animationFrameId !== null) {
+          cancelAnimationFrame(animationFrameId);
+          animationFrameId = null;
+        }
+        drawnCount = TOTAL_POINTS;
+        renderUpTo(drawnCount);
+      }t=("Arial", 8, "bold"))
 
 screen.update()
 turtle.done()
